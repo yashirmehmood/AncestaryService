@@ -173,3 +173,102 @@ bounded by 2n.
   constructor does its job.
 - `invalidInput` - a null array, a pair that is too short, a null pair, and a self parenting
   entry, each rejected with the expected exception type.
+
+## Task 2 - Complex relationships
+
+### Why there is an index now
+
+Task 1 counted parents and never asked who they were, so it built nothing. Task 2 asks a
+reachability question, and reachability needs edges. `RelationshipGraph` is that index, built once
+from the pair list and then queried any number of times.
+
+It maps child to parents, not parent to children. The question is about ancestors, so every walk
+goes upward, and the map is oriented the way the walk runs. A parent to children map answers the
+mirror question and would force a full scan to answer this one.
+
+### What a node's parents are stored in
+
+`Map<Integer, int[]>`, not `Map<Integer, List<Integer>>`. The spec caps a node at two parents, so
+the value is an array of length 0, 1 or 2. An `ArrayList` for at most two boxed ints is a wrapper
+object, a backing array with slack, and a size field, per node. The `Arrays.copyOf` when the second
+parent arrives looks wasteful and is not: it happens at most once per node, because there is no
+third parent to grow into.
+
+Every root shares one `NO_PARENTS` instance. It is only ever read, never handed out to be written
+to, so one static empty array covers every root at zero allocation.
+
+Parents are registered as keys with `parents.putIfAbsent(parent, NO_PARENTS)`, the same move Task 1
+makes with a count of 0. That is what makes the key set the set of all individuals, so `contains` is
+a single lookup, `individuals` is the key set, and `parentsOf` on a root returns empty without a
+null check anywhere in the traversal.
+
+### The spec's reading of "common ancestor"
+
+`[6, 5] => true`, annotated "as they are in direct line aka one is ancestor of the other one". So an
+individual counts as part of its own line, and the comparison is between two inclusive lineages
+rather than two strict ancestor sets. A node against itself is true on the same reading.
+
+`[6, 5]` alone does not pin this down, because 6 and 5 also meet at 4. `directLineageWithoutCommonAncestor`
+uses `{{1, 2}}`, where 1 is the parent of 2 and nothing sits above either: strict says false,
+inclusive says true. That test is what fixes the interpretation.
+
+The other direction is `[3, 8] => false` and `coParentsAreNotRelated`. 10 and 2 are both parents of
+3, and sharing a child is not sharing an ancestor. Edges are only ever followed upward, so a common
+descendant is invisible to the walk. There is no code guarding that case; it falls out.
+
+### One set, one walk
+
+`shareCommonAncestor` materializes the full lineage of `first`, then walks up from `second` breadth
+first and returns on the first node that is already in that set.
+
+Building both sets and intersecting them would be symmetric and obvious, and would also always pay
+for the whole of both. Materializing one side and streaming the other lets the second walk stop at
+the first hit, which for close relatives is a handful of nodes out of an arbitrarily deep graph. The
+result is still symmetric, because intersection is, and `symmetry` asserts that over every ordered
+pair in the sample graph instead of trusting the argument.
+
+Both walks are iterative over an `ArrayDeque`. Recursion is shorter and dies on the 100,000
+generation chain Task 1's tests already build.
+
+### The visited set is not only for speed
+
+The spec promises no cycles, and promises no node reachable twice by different paths from one
+descendant. The `visited.add(parent)` guard, and `lineage.add(parent)` doing the same job in
+`lineageOf`, mean neither promise is load bearing. A diamond is visited once instead of twice, and a
+cycle terminates instead of hanging. Correctness does not rest on input the code cannot check.
+
+### Complexity
+
+Building the index is O(n) for n pairs. A query is O(a1 + a2), the sizes of the two lineages, each
+bounded by v distinct individuals; every node has at most two parents, so edges are bounded by 2v.
+Worst case per query is O(v), with early exit usually well under that. Space is O(v) for the index,
+plus O(v) for the sets a query holds while running.
+
+The `int[][]` overload rebuilds the index on every call, so it costs O(n) per query rather than
+O(v). It exists so a raw pair list is callable directly, and its Javadoc says to prefer the stored
+graph. Task 3 builds the index once per submitted graph, which is what it is for.
+
+### Tests
+
+`CommonAncestorTest`, thirteen cases:
+
+- `specificationExamples` - the four pairs from the task description, exact expected results. The
+  baseline.
+- `directLineageWithoutCommonAncestor` - `{{1, 2}}`, the smallest graph where the inclusive and
+  strict readings disagree. Pins down what the spec only annotates.
+- `unrelatedRoots` - 10 and 4, two roots of the same graph with nothing above either.
+- `coParentsAreNotRelated` - 10 and 2 share the child 3 and nothing else. Confirms the walk never
+  goes downward.
+- `siblings` - 6 and 17 both have 5 as a parent. The shortest true case that is not a direct line.
+- `distantRelatives` - 9 and 17 meet at 4, two levels up on both sides.
+- `sameIndividual` - a node against itself, once at a leaf and once at a root.
+- `disconnectedComponents` - `{{1, 2}, {3, 4}}`, two individuals whose walks never touch.
+- `symmetry` - every ordered pair in the sample graph, asserting the answer does not depend on which
+  argument is which. The implementation treats the two arguments differently, so this is asserted
+  rather than assumed.
+- `unknownIndividual` - an ID absent from the graph, in either position, rejected rather than
+  silently returning false. Not knowing someone is not evidence they are unrelated.
+- `rawPairOverload` - the convenience overload agrees with the indexed one.
+- `invalidInput` - `RelationshipGraph.of` rejects the same four malformed inputs Task 1 rejects.
+- `graphContainsEveryone` - the individual count, plus `contains` for a node that only ever appears
+  as a parent, one that only appears as a child, and one that does not appear at all.
