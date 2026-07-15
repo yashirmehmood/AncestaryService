@@ -1,5 +1,23 @@
 .claude/
 .idea/
 
+# Build output
+target/
+out/
+*.class
+
+# IntelliJ
+*.iml
+*.iws
+*.ipr
+
+# Maven wrapper
+.mvn/wrapper/maven-wrapper.jar
+.mvn/timing.properties
+
+# OS
+.DS_Store
+Thumbs.db
+
 # Logs
 *.log
