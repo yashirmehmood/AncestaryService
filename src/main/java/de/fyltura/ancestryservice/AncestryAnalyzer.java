@@ -6,8 +6,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Stateless analyzer for (parent, child) relationship in the given graph.
+ *
+ * <p>Task 1: given a list of (parent, child) pairs, return the individuals with zero known
+ * parents and the individuals with exactly one known parent.
+ *
+ * <p>Instances are immutable.
+ */
 public final class AncestryAnalyzer {
 
+    /** Max Upper bound Limit defined by the task specification.*/
     public static final int MAX_PAIRS = 1_000_000;
 
     public ParentageResult analyze(int[][] parentChildPairs) {
