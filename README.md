@@ -106,3 +106,70 @@ Test your solution.
 [^1]: https://git-scm.com
 [^2]: support@fyltura.de
 [^3]: https://expertsieve.freshdesk.com/
+
+## Task 1 - The Algorithm
+
+### What the map holds, and why only one
+
+There is a single `HashMap<Integer, Integer>`. Every individual that appears anywhere in the
+input becomes a key, and the value is the number of parents recorded for that individual.
+
+The obvious alternative is a map for the counts plus a set for "everyone I have seen". I did not
+do that, because the set would be redundant. As soon as `putIfAbsent(parent, 0)` runs, the parent
+exists as a key whether or not it ever shows up as a child, so the key set of the map already is
+the set of all individuals. The values then answer the question that was actually asked. A second
+structure would mean two lookups per pair instead of one, a second allocation, and one more thing
+that can fall out of sync. A count of 0 carries the meaning "this person exists and has no
+recorded parent" on its own.
+
+The whole thing is two lines:
+
+```java
+countParents.putIfAbsent(parent, 0);      // register the parent without touching an existing count
+countParents.merge(child, 1, Integer::sum);
+```
+
+Order of the input does not matter. If a node shows up as a child first, `merge` sets its count,
+and a later `putIfAbsent` for that same node in a parent position leaves the count alone.
+
+### Why no adjacency structure
+
+Task 1 never asks who somebody's parent is. It only asks how many there are. A
+`Map<Integer, List<Integer>>` would store every edge I do not need, cost noticeably more memory,
+and I would still have to walk it to produce the counts. So I count while reading and never build
+the graph.
+
+This is scoping, not shortcutting. Task 2 does need real traversal and does build a child to
+parents map. Task 1 does not, so it does not pay for one.
+
+It also explains something you will notice reading the code: there is no special handling for
+disconnected components, and none for generation depth. Nothing traverses, so neither case exists
+as a case. The spec calls both out, and the answer to both is that they fall out for free.
+
+### Complexity
+
+Time is O(n) for n pairs. One pass to count, one pass over the map entries. The map holds at most
+2n keys, so the second pass is O(n) as well. Space is O(v) for v distinct individuals, which is
+bounded by 2n.
+
+### Tests
+
+`AncestryAnalyzerTest`, nine cases:
+
+- `sampleGraph` - the exact graph from the task description, checked against the exact expected
+  output. The baseline.
+- `emptyInput` - zero pairs gives two empty sets rather than a crash.
+- `disconnectedGraph` - four separate fragments in one input, confirming components do not
+  interfere with each other.
+- `twoParentsExcluded` - a node with both parents known appears in neither set. This is the case
+  the `default` branch exists for.
+- `nonContiguousIds` - negative IDs, a sparse ID, and `Integer.MAX_VALUE`, confirming IDs are
+  treated as map keys and never as array indices.
+- `deepChain` - a 100,000 generation chain. Only the root has no parent, and the number of one
+  parent nodes matches the chain length. Depth is not a special case.
+- `maximumSizedInput` - the full 1,000,000 pairs from the spec, confirming the limit is the
+  limit and that the input is processed rather than refused.
+- `resultIsImmutable` - both returned sets reject `add`, proving the `Set.copyOf` in the compact
+  constructor does its job.
+- `invalidInput` - a null array, a pair that is too short, a null pair, and a self parenting
+  entry, each rejected with the expected exception type.
