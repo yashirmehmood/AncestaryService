@@ -5,6 +5,8 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Stateless analyzer for (parent, child) relationship in the given graph.
@@ -22,13 +24,58 @@ public final class AncestryAnalyzer {
     public static final int MAX_PAIRS = 1_000_000;
 
     /**
-     * Find the parents of the individuals of the graph.
+     * Task 1: the individuals with zero known parents and those with exactly one.
      *
-     * <p>Time complexity: O(n) for n pairs, one pass to count and one pass over the distinct
+     * <p>No index is built. Counting parents never asks who they are, so a child to parents map
+     * would store every edge this method does not need. Task 2 does traverse and does build one
      *
-     * @param graph pairs of {parentId, childId}
+     * @param parentChildPairs pairs of {parentId, childId}; must not be {@code null} and must not
+     *                         contain {@code null} or malformed entries
      * @return the individuals with zero and with exactly one known parent
-     * @throws IllegalArgumentException if a pair is malformed
+     * @throws NullPointerException     if the pair list is null
+     * @throws IllegalArgumentException if a pair is malformed or the list exceeds {@link #MAX_PAIRS}
+     */
+    public ParentageResult analyze(int[][] parentChildPairs) {
+        InputValidation.requireValidGraph(parentChildPairs);
+
+        Map<Integer, Integer> countParents = HashMap.newHashMap(parentChildPairs.length * 2);
+
+        for (int[] pair : parentChildPairs) {
+            InputValidation.requireValidPair(pair);
+            int parent = pair[0];
+            int child = pair[1];
+
+            countParents.putIfAbsent(parent, 0);
+            countParents.merge(child, 1, Integer::sum);
+        }
+
+        Set<Integer> zeroParent = new HashSet<>();
+        Set<Integer> oneParent = new HashSet<>();
+
+        for (Map.Entry<Integer, Integer> entry : countParents.entrySet()) {
+            switch (entry.getValue()) {
+                case 0 -> zeroParent.add(entry.getKey());
+                case 1 -> oneParent.add(entry.getKey());
+                default -> {}
+            }
+        }
+        return new ParentageResult(zeroParent, oneParent);
+    }
+
+    /**
+     * {@link #analyze(int[][])} over an already built index. A stored graph has one because Task 2
+     * needs one, so this saves it from keeping the raw pair list alive purely to feed the other
+     * overload. The index records the same parents that {@link #analyze(int[][])} counts, so the
+     * two agree by construction rather than by coincidence.
+     *
+     * <p>Validation happened in {@link RelationshipGraph#of(int[][])}. An index cannot hold a
+     * malformed pair, so there is nothing left here to reject.
+     *
+     * <p>Time complexity: O(v) for v individuals, against O(n) for n pairs.
+     *
+     * @param graph the indexed graph, see {@link RelationshipGraph#of(int[][])}
+     * @return the individuals with zero and with exactly one known parent
+     * @throws NullPointerException if the graph is null
      */
 
     public ParentageResult analyze(RelationshipGraph graph) {

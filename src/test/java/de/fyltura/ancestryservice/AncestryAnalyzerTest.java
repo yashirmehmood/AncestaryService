@@ -109,9 +109,10 @@ class AncestryAnalyzerTest {
     @Test
     @DisplayName("invalid input is rejected")
     void invalidInput() {
-        assertThrows(NullPointerException.class, () -> analyzer.analyze(null));
+        assertThrows(NullPointerException.class, () -> analyzer.analyze((int[][]) null));
         assertThrows(IllegalArgumentException.class, () -> analyzer.analyze(new int[][] {{1}}));
         assertThrows(IllegalArgumentException.class, () -> analyzer.analyze(new int[][] {null}));
         assertThrows(IllegalArgumentException.class, () -> analyzer.analyze(new int[][] {{1, 1}}));
+        assertThrows(NullPointerException.class, () -> analyzer.analyze((RelationshipGraph) null));
     }
 }
