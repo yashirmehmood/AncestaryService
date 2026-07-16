@@ -1,0 +1,302 @@
+# API documentation.
+#
+# Service running at http://localhost:8080/openapi.yaml, and can be
+# rendered by pasting it into https://editor.swagger.io.
+openapi: 3.1.0
+
+info:
+  title: Ancestry Service
+  version: 1.0.0
+  description: |
+    Parentage and common ancestor analysis over a graph of (parent, child) pairs.
+
+    The graph is a resource. Submit it once with POST /api/graphs and ask about it on
+    subsequent requests using the returned id. Graphs are held in memory and are lost on
+    restart. The store is bounded; DELETE releases a graph.
+
+servers:
+  - url: http://localhost:8080
+    description: Local
+
+tags:
+  - name: graphs
+
+paths:
+  /api/graphs:
+    post:
+      tags: [graphs]
+      summary: Submit and store a graph
+      description: Indexes the graph and stores it. No analysis is run here.
+      operationId: submitGraph
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GraphRequest'
+            examples:
+              specification:
+                summary: The sample graph from the task description
+                value:
+                  pairs: [[10, 3], [2, 3], [3, 6], [5, 6], [5, 17], [4, 5], [4, 8], [8, 9]]
+      responses:
+        '201':
+          description: Stored
+          headers:
+            Location:
+              description: The stored graph
+              schema:
+                type: string
+                examples: ['/api/graphs/3f2b1c0e-9a4d-4c1e-8b7f-2d6a5e4c3b2a']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '507':
+          $ref: '#/components/responses/StoreFull'
+
+  /api/graphs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/GraphId'
+    get:
+      tags: [graphs]
+      summary: Describe a stored graph
+      operationId: describeGraph
+      responses:
+        '200':
+          description: The stored graph
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphSummary'
+        '404':
+          $ref: '#/components/responses/GraphNotFound'
+    delete:
+      tags: [graphs]
+      summary: Discard a stored graph
+      description: Releases the graph and its slot in the store.
+      operationId: discardGraph
+      responses:
+        '204':
+          description: Discarded
+        '404':
+          $ref: '#/components/responses/GraphNotFound'
+
+  /api/graphs/{id}/parentage:
+    parameters:
+      - $ref: '#/components/parameters/GraphId'
+    get:
+      tags: [graphs]
+      summary: 'Task 1: individuals by known parent count'
+      description: |
+        Individuals with zero known parents and individuals with exactly one known parent.
+        Individuals with two known parents appear in neither collection. Order is not defined.
+
+        Computed on the first request and kept, so repeat requests are free.
+      operationId: getParentage
+      responses:
+        '200':
+          description: The result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentageResponse'
+              examples:
+                specification:
+                  summary: For the sample graph
+                  value:
+                    zeroParent: [10, 2, 4]
+                    oneParent: [5, 17, 8, 9]
+        '404':
+          $ref: '#/components/responses/GraphNotFound'
+
+  /api/graphs/{id}/common-ancestor:
+    parameters:
+      - $ref: '#/components/parameters/GraphId'
+    get:
+      tags: [graphs]
+      summary: 'Task 2: whether two individuals share an ancestor'
+      description: |
+        True if and only if the two individuals share at least one known ancestor.
+
+        Direct lineage counts: if one individual is an ancestor of the other, the answer is true
+        even when nothing sits above them. An individual compared with itself is true. Sharing a
+        child is not sharing an ancestor.
+
+        Both individuals must be present in the graph. An unknown id is a 400, not a false:
+        not knowing someone is not evidence they are unrelated.
+      operationId: getCommonAncestor
+      parameters:
+        - name: first
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int32
+          examples:
+            six:
+              value: 6
+        - name: second
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int32
+          examples:
+            eight:
+              value: 8
+      responses:
+        '200':
+          description: The result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommonAncestorResponse'
+              examples:
+                sharedAncestor:
+                  summary: '[6, 8] on the sample graph'
+                  value:
+                    first: 6
+                    second: 8
+                    shareCommonAncestor: true
+                unrelated:
+                  summary: '[3, 8] on the sample graph'
+                  value:
+                    first: 3
+                    second: 8
+                    shareCommonAncestor: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/GraphNotFound'
+
+components:
+  parameters:
+    GraphId:
+      name: id
+      in: path
+      required: true
+      description: The id returned by POST /api/graphs
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    GraphRequest:
+      type: object
+      required: [pairs]
+      properties:
+        pairs:
+          type: array
+          description: |
+            The (parent, child) pairs. Each entry is exactly two identifiers, parent first.
+
+            Constraints, per the task specification: ids are any int, need not be contiguous, and
+            may be negative. The graph need not be connected. No individual has more than two
+            parents. No individual is its own parent. There are no duplicate entries and no
+            cycles. At most 1,000,000 pairs.
+          maxItems: 1000000
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items:
+              type: integer
+              format: int32
+          examples:
+            - [[10, 3], [2, 3], [3, 6], [5, 6], [5, 17], [4, 5], [4, 8], [8, 9]]
+
+    GraphSummary:
+      type: object
+      required: [id, pairCount, individualCount, submittedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        pairCount:
+          type: integer
+          description: The number of pairs submitted
+          examples: [8]
+        individualCount:
+          type: integer
+          description: Distinct individuals in the graph, parents and children alike
+          examples: [9]
+        submittedAt:
+          type: string
+          format: date-time
+
+    ParentageResponse:
+      type: object
+      required: [zeroParent, oneParent]
+      properties:
+        zeroParent:
+          type: array
+          description: Individuals with no known parent. Order is not defined.
+          items:
+            type: integer
+            format: int32
+        oneParent:
+          type: array
+          description: Individuals with exactly one known parent. Order is not defined.
+          items:
+            type: integer
+            format: int32
+
+    CommonAncestorResponse:
+      type: object
+      required: [first, second, shareCommonAncestor]
+      properties:
+        first:
+          type: integer
+          format: int32
+        second:
+          type: integer
+          format: int32
+        shareCommonAncestor:
+          type: boolean
+
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem detail
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+          examples: ['Invalid input']
+        status:
+          type: integer
+          examples: [400]
+        detail:
+          type: string
+          examples: ['individual 999 is not in the graph']
+        instance:
+          type: string
+          format: uri
+
+  responses:
+    BadRequest:
+      description: |
+        A malformed pair, a self parenting entry, more than 1,000,000 pairs, a missing query
+        parameter, or an individual who is not in the graph.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    GraphNotFound:
+      description: No graph under this id, or it was discarded
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    StoreFull:
+      description: The store holds its configured maximum number of graphs
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
