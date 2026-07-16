@@ -57,6 +57,8 @@ public final class RelationshipGraph {
         return parentsByChild.getOrDefault(individual, NO_PARENTS);
     }
 
+    public Set<Integer> individualIds() {return parentsByChild.keySet();}
+
     public boolean contains(int individual) {
         return parentsByChild.containsKey(individual);
     }

@@ -101,12 +101,7 @@ Test your solution.
 * API documentation is mandatory (and shall be available without building the application)
 * Think about the state and concurrent access
 
-## Resources
-
-[^1]: https://git-scm.com
-[^2]: support@fyltura.de
-[^3]: https://expertsieve.freshdesk.com/
-
+## SOLUTIONS:
 ## Task 1 - The Algorithm
 
 ### What the map holds, and why only one
@@ -272,3 +267,9 @@ graph. Task 3 builds the index once per submitted graph, which is what it is for
 - `invalidInput` - `RelationshipGraph.of` rejects the same four malformed inputs Task 1 rejects.
 - `graphContainsEveryone` - the individual count, plus `contains` for a node that only ever appears
   as a parent, one that only appears as a child, and one that does not appear at all.
+
+## Resources
+
+[^1]: https://git-scm.com
+[^2]: support@fyltura.de
+[^3]: https://expertsieve.freshdesk.com/

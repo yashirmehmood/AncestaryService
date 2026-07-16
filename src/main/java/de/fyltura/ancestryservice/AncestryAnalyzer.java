@@ -2,9 +2,7 @@ package de.fyltura.ancestryservice;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -28,44 +26,21 @@ public final class AncestryAnalyzer {
      *
      * <p>Time complexity: O(n) for n pairs, one pass to count and one pass over the distinct
      *
-     * @param parentChildPairs pairs of {parentId, childId}; must not be {@code null} and must not
-     *                         contain {@code null} or malformed entries
+     * @param graph pairs of {parentId, childId}
      * @return the individuals with zero and with exactly one known parent
      * @throws IllegalArgumentException if a pair is malformed
      */
 
-    public ParentageResult analyze(int[][] parentChildPairs) {
-
-        Objects.requireNonNull(parentChildPairs, "parentChildPairs not supposed to be null");
-
-        if (parentChildPairs.length > MAX_PAIRS) {
-            throw new IllegalArgumentException(
-                    "input exceeds the supported limit of " + MAX_PAIRS + " pairs");
-        }
-
-        Map<Integer, Integer> countParents = HashMap.newHashMap(parentChildPairs.length * 2);
-
-        for (int[] pair : parentChildPairs) {
-            if (pair == null || pair.length != 2) {
-                throw new IllegalArgumentException("each pair must contain exactly {parent, child}");
-            }
-            int parent = pair[0];
-            int child = pair[1];
-            if (parent == child) {
-                throw new IllegalArgumentException("individual " + parent + " cannot be its own parent");
-            }
-
-            countParents.putIfAbsent(parent, 0);
-            countParents.merge(child, 1, Integer::sum);
-        }
+    public ParentageResult analyze(RelationshipGraph graph) {
+        Objects.requireNonNull(graph, "graph not supposed to be null");
 
         Set<Integer> zeroParent = new HashSet<>();
         Set<Integer> oneParent = new HashSet<>();
 
-        for (Map.Entry<Integer, Integer> entry : countParents.entrySet()) {
-            switch (entry.getValue()) {
-                case 0 -> zeroParent.add(entry.getKey());
-                case 1 -> oneParent.add(entry.getKey());
+        for (int individual : graph.individualIds()) {
+            switch (graph.parentsOf(individual).length) {
+                case 0 -> zeroParent.add(individual);
+                case 1 -> oneParent.add(individual);
                 default -> {}
             }
         }
