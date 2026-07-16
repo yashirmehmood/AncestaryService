@@ -268,6 +268,169 @@ graph. Task 3 builds the index once per submitted graph, which is what it is for
 - `graphContainsEveryone` - the individual count, plus `contains` for a node that only ever appears
   as a parent, one that only appears as a child, and one that does not appear at all.
 
+## Task 3 - Implementation of REST APIs
+
+## REST with Spring
+
+### Build and run
+
+```
+./build.sh    # mvn clean verify, compiles and runs every test
+./start.sh    # java -jar target/ancestry-service.jar, serves on :8080
+```
+
+Java 25 and Maven. The enforcer plugin fails the build on an older JDK rather than letting it fail
+later with a confusing class file version error. Spring Boot 4.1.0, which is why the web starter is
+`spring-boot-starter-webmvc` and not `spring-boot-starter-web`.
+
+```
+POST   /api/graphs                     submit and store a graph, returns an id
+GET    /api/graphs/{id}                the stored graph
+GET    /api/graphs/{id}/parentage      Task 1
+GET    /api/graphs/{id}/common-ancestor?first=6&second=8   Task 2
+DELETE /api/graphs/{id}                release it
+```
+
+```bash
+curl -sS -X POST localhost:8080/api/graphs -H 'Content-Type: application/json' \
+  -d '{"pairs": [[10,3],[2,3],[3,6],[5,6],[5,17],[4,5],[4,8],[8,9]]}'
+# {"id":"3f2b1c0e-...","pairCount":8,"individualCount":9,"submittedAt":"..."}
+
+curl -sS localhost:8080/api/graphs/3f2b1c0e-.../parentage
+# {"zeroParent":[2,4,10],"oneParent":[5,8,9,17]}
+
+curl -sS 'localhost:8080/api/graphs/3f2b1c0e-.../common-ancestor?first=6&second=8'
+# {"first":6,"second":8,"shareCommonAncestor":true}
+```
+
+### API documentation
+
+`src/main/resources/static/openapi.yaml`, hand written and committed. The spec asks for
+documentation available without building the application, so it is a file you can open in the repo
+right now. A springdoc generated spec would only exist once the service compiles and runs, which is
+the one condition the requirement rules out. It is also served at `/openapi.yaml` by the running
+service, and renders in https://editor.swagger.io if you want it as a page.
+
+The cost is that it can drift from the code. `GraphApiTest` is what keeps it honest: every status
+code and field name in the spec is asserted there.
+
+### The graph is the resource
+
+The spec asks for the results on a second request, which is a resource shape, not an endpoint shape.
+`POST /api/graphs` takes the data and gives back an id; everything else is a GET against that id.
+
+That falls out well. Both questions become safe, idempotent and cacheable, and a caller asks either
+of them any number of times without resending a graph that may be 1,000,000 pairs long. An endpoint
+that took the graph and the pair together and answered in one shot would have to resend the whole
+graph per question, and would have nowhere to put the Task 1 result.
+
+The id is a random UUID rather than a counter, so one caller cannot reach another caller's graph by
+guessing the next number.
+
+### What is computed when
+
+Submitting builds the index and stops. Nothing is analyzed.
+
+Task 1 is computed on the first request for it and kept. Doing it on submit instead would make every
+POST pay for a result that may never be asked for, and the spec explicitly wants the answer on the
+second request, not the first.
+
+Task 2 cannot be precomputed the same way. The pair is user input at query time and there are
+O(v^2) of them, so it runs per request against the stored index.
+
+This is where Task 1's decision not to build an adjacency structure gets its second look. The
+service already has an index, because Task 2 needs one. So `AncestryAnalyzer` gains an
+`analyze(RelationshipGraph)` overload and Task 1's answer is derived from the same index, in O(v)
+over individuals rather than O(n) over pairs. `analyze(int[][])` is untouched and still the answer to
+Task 1 as asked: given a pair list and nothing else, do not build a graph you were not asked for.
+The alternative was for `GraphContainer` to hold the raw `int[][]` alongside the index purely to have
+something to hand to the existing method, which is a copy of the input kept alive for the life of the
+graph so that a method signature does not have to change.
+
+### State and concurrent access
+
+The store is a `ConcurrentHashMap` rather than a synchronized map, because the traffic is read
+heavy: a graph is submitted once and then read by an unbounded number of requests. Readers do not
+block each other.
+
+`RelationshipGraph` is immutable, which is what makes the rest of it easy. Every request reads the
+index and none writes to it, so concurrent Task 2 queries against one graph need no lock at all.
+`AncestryAnalyzer` is stateless, so a singleton bean is safe and concurrent requests cannot interfere
+through it. Neither of those is luck; both were built that way in Tasks 1 and 2 and this is where it
+pays.
+
+The one piece of mutable state is the memoized Task 1 result, and it uses double checked locking on
+a volatile field. Volatile so a reader taking the fast path cannot see a half published result. Not
+a plain compare and set, because that lets several threads all compute and all but one throw their
+answer away, which is harmless for a pure function and expensive when the function is a pass over a
+million pairs. The lock is on the individual `GraphContainer`, so a slow analysis of one graph never
+blocks a request about another.
+
+Capacity is a counter, not `graphs.size()`. Size on a concurrent map is an estimate, and checking it
+before putting is check then act: several submissions could each see room and all take it. The
+counter reserves a slot first and gives it back if the reservation was over the limit, so the bound
+holds however many threads submit at once. `GraphStoreTest.capacityIsNotRacy` is the test that would
+fail on the size version.
+
+### Errors
+
+The algorithm does not know it is behind HTTP and does not gain an opinion about status codes. It
+reports a bad argument the way Java reports a bad argument, and `ApiExceptionHandler` maps it once.
+Responses are RFC 9457 problem details, matching what Spring already emits for an unreadable body or
+a missing query parameter, so a client parses one error shape.
+
+An unknown individual is 400, not 404. The graph is the resource and it exists; the query parameter
+is what is wrong for it. It is not a `false` either, for the reason Task 2 gives: not knowing someone
+is not evidence they are unrelated.
+
+`NullPointerException` is deliberately not mapped to 400. The only null the algorithm guards against
+is a null pair list, and `GraphRequest` rejects that first with bean validation, so an NPE reaching
+the handler would be a bug and should read as a 500.
+
+`GraphRequest` validates presence and nothing else. What counts as a valid graph is decided once, by
+`InputValidation` behind `RelationshipGraph.of`, so the API cannot drift into accepting something the
+algorithm rejects. `GraphApiTest.invalidGraph` sends the same four malformed inputs Task 1 and Task 2
+reject and expects 400 for each.
+
+### Known limits
+
+Graphs live in memory and are lost on restart. In memory is what the spec allows.
+
+The store is bounded by `ancestry.store.capacity`, default 100, and only ever shrinks on DELETE.
+There is no TTL. A 1,000,000 pair graph is a large object and an unbounded map of them is a leak
+with a plausible looking accessor, so there is a limit; the limit is a config value to be lowered
+rather than discovered in an OOM. A real service would evict on idle time instead, which is a cache
+policy and a dependency this test does not need.
+
+### Tests
+
+`GraphApiTest`, the API end to end over the real algorithm rather than a mock of it. Task 1 and Task
+2 are already unit tested; what is untested until here is the wiring, the status codes and the JSON.
+Bodies are raw strings, not serialized from objects, so the assertions are against the JSON a client
+actually writes.
+
+- `parentage`, `commonAncestor` - the specification's expected output for both tasks, through HTTP.
+- `parentageIsRepeatable` - the second request answers the same as the first.
+- `describe`, `emptyGraph`, `discard` - the resource lifecycle, including that an empty graph is
+  stored and answered rather than refused.
+- `unknownGraph` - 404 on every endpoint, including one that would otherwise reach the algorithm.
+- `unknownIndividual`, `missingParameter`, `invalidGraph` - 400, with the problem detail body.
+
+`StoredGraphTest`:
+
+- `parentageIsMemoized` - `assertSame`, not `assertEquals`. Two equal results would mean the work
+  was done twice.
+- `parentageIsComputedOnceUnderContention` - 32 threads released together onto an uncomputed graph
+  all receive the same instance.
+- `commonAncestorIsAnsweredConcurrently` - 64 concurrent Task 2 queries against one graph.
+- `unknownIndividual` - rejected at this layer, not just at the controller.
+
+`GraphStoreTest`:
+
+- `storeAndGet`, `unknownId`, `discard` - the store contract, including that discarding frees the
+  slot as well as the id.
+- `concurrentSubmissions` - 200 submissions across 16 threads produce 200 distinct retrievable ids.
+- `capacityIsNotRacy` - 100 threads against a capacity of 10 accept exactly 10.
 ## Resources
 
 [^1]: https://git-scm.com
