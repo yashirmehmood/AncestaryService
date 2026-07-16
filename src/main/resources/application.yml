@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: ancestry-service
+  mvc:
+    problemdetails:
+      # Errors raised by Spring itself (unreadable body, missing query parameter) come back as
+      # application/problem+json too, so every error response in the API has one shape.
+      enabled: true
+
+server:
+  port: 8080
+
+ancestry:
+  store:
+    # Graphs are held in memory and only ever released by DELETE, so the store is bounded.
+    # A 1,000,000 pair graph is a large object; 100 of them is not a default worth shipping
+    # blind, and the number is here to be lowered rather than discovered in an OOM.
+    capacity: 100
