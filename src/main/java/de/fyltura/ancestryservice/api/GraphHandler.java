@@ -18,6 +18,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * The graph is the resource. Submitting it and asking about it are separate requests, which is
+ * what the spec asks for when it says the results shall be available on a second request.
+ *
+ * <p>Both questions are GETs on the stored graph, so they are safe, idempotent and cacheable,
+ * and a caller can ask either of them any number of times without resubmitting the data.
+ *
+ * <p>No orchestration lives here. The controller translates HTTP into a call on
+ * {@link GraphContainer} and back, and every error is raised by the layer that found it and mapped
+ * once in {@link ApiExceptionManager}.
+ */
 
 @RestController
 @RequestMapping("/api/graphs")

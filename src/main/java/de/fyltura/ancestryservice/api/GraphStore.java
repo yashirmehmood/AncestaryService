@@ -12,6 +12,16 @@ import de.fyltura.ancestryservice.api.exceptions.StoreCapacityExceededException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+/**
+ * In memory store of submitted graphs, keyed by an id handed back to the caller.
+ *
+ * <p>Concurrency: a {@link ConcurrentHashMap} rather than a synchronized map, because reads
+ * dominate. Every stored graph is submitted once and then read by an unbounded number of
+ * requests, and readers never block each other.
+ *
+ * <p>Ids are random {@link UUID}s rather than a counter, so that one caller cannot reach another
+ * caller's graph by guessing the next number.
+ */
 @Component
 public class GraphStore {
 

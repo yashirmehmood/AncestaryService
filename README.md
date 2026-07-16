@@ -375,7 +375,7 @@ fail on the size version.
 ### Errors
 
 The algorithm does not know it is behind HTTP and does not gain an opinion about status codes. It
-reports a bad argument the way Java reports a bad argument, and `ApiExceptionHandler` maps it once.
+reports a bad argument the way Java reports a bad argument, and `ApiExceptionManager` maps it once.
 Responses are RFC 9457 problem details, matching what Spring already emits for an unreadable body or
 a missing query parameter, so a client parses one error shape.
 
@@ -416,7 +416,7 @@ actually writes.
 - `unknownGraph` - 404 on every endpoint, including one that would otherwise reach the algorithm.
 - `unknownIndividual`, `missingParameter`, `invalidGraph` - 400, with the problem detail body.
 
-`StoredGraphTest`:
+`GraphContainerTest`:
 
 - `parentageIsMemoized` - `assertSame`, not `assertEquals`. Two equal results would mean the work
   was done twice.

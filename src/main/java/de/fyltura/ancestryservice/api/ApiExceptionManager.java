@@ -7,6 +7,15 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+/**
+ * The one place that turns a domain exception into a status code.
+ *
+ * <p>The algorithm has no idea it is behind HTTP and should not gain one. It reports a bad
+ * argument the way Java reports a bad argument, and the mapping happens here.
+ *
+ * <p>Responses are RFC 9457 problem details, matching what Spring already emits for an unreadable
+ * body or a missing query parameter, so a client parses one error shape.
+ */
 @RestControllerAdvice
 class ApiExceptionManager {
 
