@@ -1,8 +1,15 @@
 de\fyltura\ancestryservice\InputValidation.class
-de\fyltura\ancestryservice\api\ApiExceptionManager.class
 de\fyltura\ancestryservice\AncestryAnalyzer.class
-de\fyltura\ancestryservice\api\exceptions\GraphNotFoundException.class
+de\fyltura\ancestryservice\api\GraphContainer.class
+de\fyltura\ancestryservice\api\GraphHandler.class
 de\fyltura\ancestryservice\AncestryServiceApplication.class
+de\fyltura\ancestryservice\api\records\CommonAncestorResponse.class
+de\fyltura\ancestryservice\api\records\GraphRequest.class
 de\fyltura\ancestryservice\api\exceptions\StoreCapacityExceededException.class
+de\fyltura\ancestryservice\api\records\GraphSummary.class
+de\fyltura\ancestryservice\api\records\ParentageResponse.class
+de\fyltura\ancestryservice\api\ApiExceptionManager.class
+de\fyltura\ancestryservice\api\exceptions\GraphNotFoundException.class
 de\fyltura\ancestryservice\ParentageResult.class
+de\fyltura\ancestryservice\api\GraphStore.class
 de\fyltura\ancestryservice\RelationshipGraph.class
